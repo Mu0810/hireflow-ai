@@ -17,10 +17,17 @@ export default function LoginPage() {
   const router = useRouter();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [error, setError] = useState<string | null>(null);
+  const registrationEnabled =
+    process.env.NEXT_PUBLIC_REGISTRATION_ENABLED !== "false";
+  const demoRecruiterEmail = process.env.NEXT_PUBLIC_DEMO_RECRUITER_EMAIL;
+  const demoCandidateEmail = process.env.NEXT_PUBLIC_DEMO_CANDIDATE_EMAIL;
+  const passwordResetEnabled =
+    process.env.NEXT_PUBLIC_PASSWORD_RESET_ENABLED !== "false";
 
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -39,9 +46,36 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center">
+    <div className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-md space-y-6 rounded-lg border p-8 shadow-sm">
-        <h1 className="text-2xl font-bold">Sign in to HireFlow AI</h1>
+        <h1 className="text-2xl font-bold">Sign in to HireFlow</h1>
+        {(demoRecruiterEmail || demoCandidateEmail) && (
+          <div className="rounded-md border bg-muted/40 p-4">
+            <p className="text-sm font-medium">Demo accounts</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {demoRecruiterEmail && (
+                <button
+                  type="button"
+                  className="rounded-md border bg-background p-2 text-left text-xs hover:bg-muted"
+                  onClick={() => setValue("email", demoRecruiterEmail)}
+                >
+                  <span className="block font-medium">Recruiter</span>
+                  <span className="break-all text-muted-foreground">{demoRecruiterEmail}</span>
+                </button>
+              )}
+              {demoCandidateEmail && (
+                <button
+                  type="button"
+                  className="rounded-md border bg-background p-2 text-left text-xs hover:bg-muted"
+                  onClick={() => setValue("email", demoCandidateEmail)}
+                >
+                  <span className="block font-medium">Candidate</span>
+                  <span className="break-all text-muted-foreground">{demoCandidateEmail}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {error && <p className="text-sm text-red-500">{error}</p>}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
@@ -59,17 +93,21 @@ export default function LoginPage() {
           </Button>
         </form>
         <OAuthButtons />
-        <p className="text-center text-sm">
-          Don&apos;t have an account?{" "}
-          <Link href="/register" className="text-primary underline">
-            Sign up
-          </Link>
-        </p>
-        <p className="text-center text-sm">
-          <Link href="/forgot-password" className="text-muted-foreground underline">
-            Forgot password?
-          </Link>
-        </p>
+        {registrationEnabled && (
+          <p className="text-center text-sm">
+            Don&apos;t have an account?{" "}
+            <Link href="/register" className="text-primary underline">
+              Sign up
+            </Link>
+          </p>
+        )}
+        {passwordResetEnabled && (
+          <p className="text-center text-sm">
+            <Link href="/forgot-password" className="text-muted-foreground underline">
+              Forgot password?
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   );

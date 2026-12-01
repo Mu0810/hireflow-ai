@@ -1,8 +1,14 @@
 import { CodingSubmissionStatus } from "@prisma/client";
 import { prisma } from "../config/db";
+import { env } from "../config/env";
 import { CreateCodingTestInput, SubmitCodingTestInput, TestResult } from "@hireflow/shared";
 import { runJavaScriptTests } from "../utils/sandbox";
-import { ConflictError, ForbiddenError, NotFoundError } from "../utils/errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "../utils/errors";
 
 export async function createCodingTest(userId: string, input: CreateCodingTestInput) {
   const job = await prisma.job.findUnique({
@@ -114,6 +120,12 @@ export async function startSubmission(userId: string, testId: string) {
 }
 
 export async function submitCodingTest(userId: string, input: SubmitCodingTestInput) {
+  if (!env.CODE_EXECUTION_ENABLED) {
+    throw new ServiceUnavailableError(
+      "Code execution is disabled in this demo deployment"
+    );
+  }
+
   const submission = await prisma.codingSubmission.findUnique({
     where: { testId_candidateId: { testId: input.testId, candidateId: userId } },
     include: { test: true },

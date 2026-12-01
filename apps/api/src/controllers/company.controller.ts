@@ -35,7 +35,7 @@ export async function getCompanyHandler(req: Request, res: Response) {
     const company = await getCompanyById(req.params.id as string, req.user!.userId);
     return res.json({ data: company });
   } catch (error) {
-    return sendError(res, error, "Failed to fetch company", 404);
+    return sendError(res, error, "Failed to fetch company");
   }
 }
 

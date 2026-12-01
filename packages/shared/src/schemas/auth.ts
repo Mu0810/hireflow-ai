@@ -17,7 +17,9 @@ export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
   name: z.string().min(2).max(100),
-  role: z.enum(["SUPER_ADMIN", "COMPANY_ADMIN", "RECRUITER", "CANDIDATE"]),
+  // Public sign-up never grants a privileged role. Recruiter and admin access
+  // comes from company membership or an operator-controlled seed.
+  role: z.literal("CANDIDATE").optional(),
 });
 
 export const loginSchema = z.object({

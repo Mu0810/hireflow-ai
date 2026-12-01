@@ -21,23 +21,34 @@ import subscriptionRoutes from "./routes/subscription.routes";
 
 const app = express();
 
+if (env.NODE_ENV === "production") {
+  // Render terminates TLS at one trusted proxy. This makes req.ip reflect the
+  // visitor instead of grouping every visitor under Render's proxy address.
+  app.set("trust proxy", 1);
+}
+
 app.use(helmet());
+
+// Render probes this endpoint every few seconds. Answer it before access
+// logging and rate limiting: probes should not flood the log, and a 429 here
+// would fail the health check and get the instance restarted.
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
 app.use(passport.initialize() as unknown as express.RequestHandler);
-app.use(morgan("dev"));
+app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 app.use(cookieParser());
-app.use(rateLimiter());
 app.use(
   cors({
     origin: env.WEB_URL,
     credentials: true,
   })
 );
-
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+// CORS runs first so rate-limit responses remain readable by the web client.
+app.use(rateLimiter());
 
 app.use("/api/auth", authRateLimiter(), authRoutes);
 app.use("/api/users", userRoutes);
