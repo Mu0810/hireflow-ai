@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { env } from "../config/env";
+import { clientIp } from "../utils/client-ip";
 
 interface RateLimitEntry {
   count: number;
@@ -22,7 +23,7 @@ export function rateLimiter(maxRequests = MAX_REQUESTS, windowMs = WINDOW_MS) {
     }
 
     const now = Date.now();
-    const key = req.ip || req.socket.remoteAddress || "anonymous";
+    const key = clientIp(req);
 
     if (++requestsSinceSweep >= SWEEP_INTERVAL) {
       requestsSinceSweep = 0;

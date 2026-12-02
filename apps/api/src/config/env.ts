@@ -24,6 +24,12 @@ const rawEnvSchema = z
     PUBLIC_REGISTRATION_ENABLED: optionalBoolean,
     CODE_EXECUTION_ENABLED: optionalBoolean,
     PASSWORD_RESET_ENABLED: optionalBoolean,
+    // Shared with the web app, which proves with it that a forwarded visitor
+    // address really came from its own proxy. See utils/client-ip.ts.
+    PROXY_SHARED_SECRET: z.string().min(32).optional(),
+    // Number of reverse proxies in front of the API that append to
+    // X-Forwarded-For. Express uses it to find the client's address.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     GITHUB_CLIENT_ID: z.string().optional(),
@@ -73,4 +79,5 @@ export const env = {
     rawEnv.CODE_EXECUTION_ENABLED ?? rawEnv.NODE_ENV !== "production",
   PASSWORD_RESET_ENABLED:
     rawEnv.PASSWORD_RESET_ENABLED ?? Boolean(rawEnv.SMTP_USER && rawEnv.SMTP_PASS),
+  TRUST_PROXY_HOPS: rawEnv.TRUST_PROXY_HOPS ?? (rawEnv.NODE_ENV === "production" ? 1 : 0),
 };

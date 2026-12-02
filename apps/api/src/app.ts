@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env";
 import { passport } from "./config/passport";
 import { rateLimiter, authRateLimiter } from "./middleware/rate-limiter";
+import { clientIp } from "./utils/client-ip";
 import { AppError } from "./utils/errors";
 import authRoutes from "./routes/auth.routes";
 import userRoutes from "./routes/user.routes";
@@ -21,11 +22,17 @@ import subscriptionRoutes from "./routes/subscription.routes";
 
 const app = express();
 
-if (env.NODE_ENV === "production") {
-  // Render terminates TLS at one trusted proxy. This makes req.ip reflect the
-  // visitor instead of grouping every visitor under Render's proxy address.
-  app.set("trust proxy", 1);
+// How many reverse proxies in front of the API append to X-Forwarded-For.
+// Express trusts that many hops to find the visitor's address. Too few and
+// req.ip is a proxy address shared by every visitor; too many and a client can
+// choose its own address by sending X-Forwarded-For. render.yaml sets the
+// value for Render.
+if (env.TRUST_PROXY_HOPS > 0) {
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
 }
+
+// Log the same address the rate limiter uses (see utils/client-ip.ts).
+morgan.token<express.Request, express.Response>("remote-addr", (req) => clientIp(req));
 
 app.use(helmet());
 
