@@ -13,6 +13,25 @@ export const api = axios.create({
   },
 });
 
+// The demo runs on free Render services that sleep when idle. While the API
+// boots (about 90 seconds), Render answers with a gateway error or drops the
+// connection after 60 seconds. Reads and sign-in are safe to repeat, so retry
+// them; other writes are never retried, so they cannot be applied twice.
+const WAKE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
+
+export function shouldRetryWhileWaking(error: any): boolean {
+  const config = error?.config;
+  if (!config || axios.isCancel(error)) return false;
+  if ((config._wakeRetries ?? 0) >= WAKE_RETRY_DELAYS_MS.length) return false;
+
+  const method = String(config.method ?? "get").toLowerCase();
+  const safeToRepeat = method === "get" || method === "head" || config.url === "/api/auth/login";
+  if (!safeToRepeat) return false;
+
+  const status = error.response?.status;
+  return status === undefined || status === 502 || status === 504;
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("accessToken");
   if (token && config.headers) {
@@ -25,6 +44,13 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
+    if (shouldRetryWhileWaking(error)) {
+      const attempt: number = originalRequest._wakeRetries ?? 0;
+      originalRequest._wakeRetries = attempt + 1;
+      await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_DELAYS_MS[attempt]));
+      return api(originalRequest);
+    }
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;

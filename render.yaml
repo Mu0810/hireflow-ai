@@ -29,6 +29,12 @@ services:
         value: "false"
       - key: PASSWORD_RESET_ENABLED
         value: "false"
+      # Render's chain: Cloudflare appends the visitor, then two Render hops.
+      - key: TRUST_PROXY_HOPS
+        value: "3"
+      # Lets the web app's proxy vouch for the visitor address it forwards.
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
       - key: API_HOST
         fromService:
           name: hireflow-api-demo
@@ -67,6 +73,13 @@ services:
           envVarKey: RENDER_EXTERNAL_HOSTNAME
       - key: NEXT_PUBLIC_REGISTRATION_ENABLED
         value: "false"
+      - key: TRUST_PROXY_HOPS
+        value: "3"
+      - key: PROXY_SHARED_SECRET
+        fromService:
+          name: hireflow-api-demo
+          type: web
+          envVarKey: PROXY_SHARED_SECRET
       - key: NEXT_PUBLIC_PASSWORD_RESET_ENABLED
         value: "false"
       - key: NEXT_PUBLIC_DEMO_RECRUITER_EMAIL

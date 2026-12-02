@@ -74,6 +74,10 @@ export default function LoginPage() {
                 </button>
               )}
             </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              The demo runs on free servers that sleep when idle, so the first sign-in after a
+              while can take up to two minutes.
+            </p>
           </div>
         )}
         {error && <p className="text-sm text-red-500">{error}</p>}
