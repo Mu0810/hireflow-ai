@@ -56,7 +56,7 @@ export async function login(req: Request, res: Response) {
       },
     });
   } catch (error) {
-    return sendError(res, error, "Login failed", 401);
+    return sendError(res, error, "Login failed");
   }
 }
 
@@ -69,7 +69,7 @@ export async function refresh(req: Request, res: Response) {
     const result = await refreshAccessToken(refreshToken);
     return res.json({ data: result });
   } catch (error) {
-    return sendError(res, error, "Refresh failed", 401);
+    return sendError(res, error, "Refresh failed");
   }
 }
 

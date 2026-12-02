@@ -60,3 +60,10 @@ export class ConflictError extends AppError {
     super(message, 409);
   }
 }
+
+/** 503 — a deliberately disabled or temporarily unavailable capability. */
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string) {
+    super(message, 503);
+  }
+}

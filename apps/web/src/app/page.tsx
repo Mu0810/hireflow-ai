@@ -2,6 +2,9 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 export default function HomePage() {
+  const registrationEnabled =
+    process.env.NEXT_PUBLIC_REGISTRATION_ENABLED !== "false";
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-linear-to-br from-background to-muted p-8 text-center">
       <h1 className="text-5xl font-extrabold tracking-tight">HireFlow AI</h1>
@@ -10,8 +13,8 @@ export default function HomePage() {
         schedule interviews, and manage your entire recruiting workflow in one place.
       </p>
       <div className="mt-8 flex gap-4">
-        <Link href="/register">
-          <Button size="lg">Get started</Button>
+        <Link href={registrationEnabled ? "/register" : "/login"}>
+          <Button size="lg">{registrationEnabled ? "Get started" : "Explore the demo"}</Button>
         </Link>
         <Link href="/login">
           <Button size="lg" variant="outline">Sign in</Button>
