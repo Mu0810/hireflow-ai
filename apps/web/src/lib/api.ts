@@ -32,6 +32,17 @@ export function shouldRetryWhileWaking(error: any): boolean {
   return status === undefined || status === 502 || status === 504;
 }
 
+// A 401 means the access token expired only on routes that check it. The
+// /api/auth/* routes never do: a 401 from them is the answer itself (wrong
+// password, unverified email, dead refresh token). Refreshing there failed
+// and redirected to /login, which reloaded the login page and erased its
+// error message.
+export function shouldRefreshSession(error: any): boolean {
+  const config = error?.config;
+  if (!config || config._retry || error.response?.status !== 401) return false;
+  return !String(config.url ?? "").startsWith("/api/auth/");
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("accessToken");
   if (token && config.headers) {
@@ -52,7 +63,7 @@ api.interceptors.response.use(
       return api(originalRequest);
     }
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+    if (shouldRefreshSession(error)) {
       originalRequest._retry = true;
       try {
         const { data } = await axios.post(
