@@ -3,6 +3,7 @@ import request from "supertest";
 import { app } from "../app";
 import { prisma } from "../config/db";
 import { cleanDatabase } from "./helpers";
+import { hashPassword } from "../utils/password";
 
 beforeEach(async () => {
   await cleanDatabase();
@@ -52,6 +53,30 @@ describe("POST /api/auth/register", () => {
     });
 
     expect(res.status).toBe(400);
+  });
+
+  it("never allows a public sign-up to choose a privileged role", async () => {
+    const res = await request(app).post("/api/auth/register").send({
+      email: "attacker@example.com",
+      password: "Password123",
+      name: "Attacker",
+      role: "SUPER_ADMIN",
+    });
+
+    expect(res.status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email: "attacker@example.com" } })).toBeNull();
+  });
+
+  it("defaults an omitted public role to candidate", async () => {
+    const res = await request(app).post("/api/auth/register").send({
+      email: "candidate@example.com",
+      password: "Password123",
+      name: "Candidate",
+    });
+
+    expect(res.status).toBe(201);
+    const user = await prisma.user.findUnique({ where: { email: "candidate@example.com" } });
+    expect(user?.role).toBe("CANDIDATE");
   });
 });
 
@@ -157,17 +182,15 @@ describe("GET /api/users/me", () => {
 
 describe("GET /api/admin/dashboard", () => {
   it("allows super admin access", async () => {
-    await request(app).post("/api/auth/register").send({
-      email: "admin@example.com",
-      password: "Password123",
-      name: "Admin",
-      role: "SUPER_ADMIN",
+    await prisma.user.create({
+      data: {
+        email: "admin@example.com",
+        passwordHash: await hashPassword("Password123"),
+        name: "Admin",
+        role: "SUPER_ADMIN",
+        emailVerified: true,
+      },
     });
-
-    const token = await prisma.verificationToken.findFirst({
-      where: { email: "admin@example.com" },
-    });
-    await request(app).post("/api/auth/verify-email").send({ token: token?.token });
 
     const loginRes = await request(app).post("/api/auth/login").send({
       email: "admin@example.com",

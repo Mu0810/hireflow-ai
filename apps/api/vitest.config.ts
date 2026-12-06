@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
@@ -6,6 +6,7 @@ export default defineConfig({
     environment: "node",
     setupFiles: ["./src/tests/setup.ts"],
     fileParallelism: false,
+    exclude: [...configDefaults.exclude, "dist/**"],
     // Set before any module (and the Prisma client) is imported. The Prisma 7
     // driver adapter reads DATABASE_URL eagerly when db.ts is first imported.
     env: {

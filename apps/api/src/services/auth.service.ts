@@ -10,13 +10,17 @@ import {
 } from "../utils/tokens";
 import { RegisterInput, LoginInput } from "@hireflow/shared";
 import { env } from "../config/env";
-import { ConflictError, UnauthorizedError } from "../utils/errors";
+import { ConflictError, ForbiddenError, UnauthorizedError } from "../utils/errors";
 
 const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function registerUser(input: RegisterInput) {
+  if (!env.PUBLIC_REGISTRATION_ENABLED) {
+    throw new ForbiddenError("Public registration is disabled");
+  }
+
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
   });
@@ -31,7 +35,7 @@ export async function registerUser(input: RegisterInput) {
     data: {
       email: input.email,
       name: input.name,
-      role: input.role as UserRole,
+      role: UserRole.CANDIDATE,
       passwordHash,
     },
   });
@@ -136,6 +140,7 @@ export async function loginUser(input: LoginInput) {
 export async function refreshAccessToken(refreshToken: string) {
   const session = await prisma.session.findUnique({
     where: { refreshToken },
+    include: { user: true },
   });
 
   if (!session || session.expiresAt < new Date()) {
@@ -143,23 +148,35 @@ export async function refreshAccessToken(refreshToken: string) {
   }
 
   const payload = verifyRefreshToken(refreshToken);
+  if (payload.userId !== session.userId || !session.user.emailVerified) {
+    throw new UnauthorizedError("Invalid or expired refresh token");
+  }
+
   const accessToken = generateAccessToken({
-    userId: payload.userId,
-    email: payload.email,
-    role: payload.role,
+    userId: session.user.id,
+    email: session.user.email,
+    role: session.user.role,
   });
 
   return { accessToken };
 }
 
 export async function logoutUser(refreshToken: string) {
-  await prisma.session.delete({
+  // Logout is idempotent. A repeated request or an already-expired session
+  // should still leave the browser logged out instead of surfacing a 500.
+  await prisma.session.deleteMany({
     where: { refreshToken },
   });
   return { success: true };
 }
 
 export async function forgotPassword(email: string) {
+  // Preserve the same response shape when reset delivery is unavailable, but do
+  // not create a token that can only leak into server logs.
+  if (!env.PASSWORD_RESET_ENABLED) {
+    return { success: true };
+  }
+
   const user = await prisma.user.findUnique({ where: { email } });
 
   if (!user) {
@@ -207,6 +224,8 @@ export async function resetPassword(token: string, password: string) {
       data: { passwordHash },
     }),
     prisma.passwordReset.delete({ where: { token } }),
+    // Password changes revoke every refresh session for the account.
+    prisma.session.deleteMany({ where: { user: { email: record.email } } }),
   ]);
 
   return { success: true };

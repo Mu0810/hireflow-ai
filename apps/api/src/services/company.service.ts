@@ -1,13 +1,16 @@
 import { CompanyMemberRole, UserRole } from "@prisma/client";
 import { prisma } from "../config/db";
+import { env } from "../config/env";
 import { sendEmail } from "../utils/email";
 import { CreateCompanyInput, InviteMemberInput, UpdateCompanyInput } from "@hireflow/shared";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../utils/errors";
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-function inviteEmailHtml(companyName: string, token: string): string {
-  const link = `${process.env.WEB_URL}/invite?token=${token}`;
+// Exported for tests. env.WEB_URL also covers deployments that only set
+// WEB_HOST, such as render.yaml; process.env.WEB_URL is unset there.
+export function inviteEmailHtml(companyName: string, token: string): string {
+  const link = `${env.WEB_URL}/invite?token=${token}`;
   return `
     <h1>You've been invited to join ${companyName}</h1>
     <p>Click the link below to accept the invitation:</p>

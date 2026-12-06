@@ -45,7 +45,7 @@ export async function getJobHandler(req: Request, res: Response) {
     const job = await getJobById(req.params.id as string, req.user?.userId);
     return res.json({ data: job });
   } catch (error) {
-    return sendError(res, error, "Failed to fetch job", 404);
+    return sendError(res, error, "Failed to fetch job");
   }
 }
 

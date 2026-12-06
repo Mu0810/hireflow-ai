@@ -35,7 +35,10 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # package.json requires Node 22 ("engines"), and pnpm refuses to
+          # install a project whose own engines field the running Node does
+          # not satisfy. Read the same pin Render uses.
+          node-version-file: .node-version
           cache: "pnpm"
 
       - name: Install dependencies

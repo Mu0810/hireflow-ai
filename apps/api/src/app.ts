@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env";
 import { passport } from "./config/passport";
 import { rateLimiter, authRateLimiter } from "./middleware/rate-limiter";
+import { clientIp } from "./utils/client-ip";
 import { AppError } from "./utils/errors";
 import authRoutes from "./routes/auth.routes";
 import userRoutes from "./routes/user.routes";
@@ -21,23 +22,40 @@ import subscriptionRoutes from "./routes/subscription.routes";
 
 const app = express();
 
+// How many reverse proxies in front of the API append to X-Forwarded-For.
+// Express trusts that many hops to find the visitor's address. Too few and
+// req.ip is a proxy address shared by every visitor; too many and a client can
+// choose its own address by sending X-Forwarded-For. render.yaml sets the
+// value for Render.
+if (env.TRUST_PROXY_HOPS > 0) {
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
+}
+
+// Log the same address the rate limiter uses (see utils/client-ip.ts).
+morgan.token<express.Request, express.Response>("remote-addr", (req) => clientIp(req));
+
 app.use(helmet());
+
+// Render probes this endpoint every few seconds. Answer it before access
+// logging and rate limiting: probes should not flood the log, and a 429 here
+// would fail the health check and get the instance restarted.
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
 app.use(passport.initialize() as unknown as express.RequestHandler);
-app.use(morgan("dev"));
+app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 app.use(cookieParser());
-app.use(rateLimiter());
 app.use(
   cors({
     origin: env.WEB_URL,
     credentials: true,
   })
 );
-
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+// CORS runs first so rate-limit responses remain readable by the web client.
+app.use(rateLimiter());
 
 app.use("/api/auth", authRateLimiter(), authRoutes);
 app.use("/api/users", userRoutes);

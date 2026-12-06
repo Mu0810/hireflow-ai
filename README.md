@@ -21,6 +21,7 @@ package of types and Zod schemas consumed by both, over PostgreSQL via Prisma 7.
 - [API reference](#api-reference)
 - [Testing](#testing)
 - [Continuous integration](#continuous-integration)
+- [Deployment](#deployment)
 - [Known limitations](#known-limitations)
 
 ---
@@ -35,6 +36,8 @@ package of types and Zod schemas consumed by both, over PostgreSQL via Prisma 7.
 - Password reset by emailed token; `forgotPassword` responds identically for unknown addresses so it
   cannot be used to enumerate accounts
 - Four roles: `SUPER_ADMIN`, `COMPANY_ADMIN`, `RECRUITER`, `CANDIDATE`
+- Public sign-up always creates a `CANDIDATE` and can be switched off. Creating a company promotes
+  its creator to `COMPANY_ADMIN`; accepting an invite grants `RECRUITER` or `COMPANY_ADMIN`
 
 **Companies**
 - Create a company; the creator becomes an `OWNER` and a `FREE`/`ACTIVE` subscription is provisioned
@@ -103,7 +106,7 @@ hireflow-ai/
 │           ├── hooks/          8 TanStack Query hook modules
 │           ├── stores/         Zustand auth store (persisted)
 │           ├── lib/            Axios instance with refresh interceptor
-│           └── middleware.ts   cookie-based route guard
+│           └── middleware.ts   cookie-based route guard; forwards visitor addresses to the API
 ├── packages/
 │   └── shared/                 @hireflow/shared — types + Zod schemas for 7 domains
 └── prisma/                     schema (25 models), 9 migrations, seed
@@ -167,7 +170,8 @@ convention.
 
 ## Getting started
 
-**Prerequisites:** Node.js ≥ 18, pnpm 10 (`corepack enable`), Docker (for local Postgres).
+**Prerequisites:** Node.js 22 (pinned in `.node-version`), pnpm 10 (`corepack enable`), Docker
+(for local Postgres).
 
 ```bash
 git clone https://github.com/Mu0810/hireflow-ai.git
@@ -176,16 +180,23 @@ pnpm install
 
 cp .env.example .env
 # Set DATABASE_URL and both JWT secrets (each must be ≥ 32 characters).
+# For the seed, replace both DEMO_*_PASSWORD placeholders with real passwords.
 
 docker compose up -d postgres     # Postgres 16 on :5432
 
 pnpm --filter @hireflow/shared build   # both apps import this package's dist/
 pnpm db:generate
 pnpm db:migrate
-pnpm db:seed                           # optional: creates a SUPER_ADMIN row
+pnpm db:seed                           # optional: recruiter + candidate demo accounts
 
 pnpm dev                               # API on :4000, web on :3000
 ```
+
+The seed is idempotent. It creates a recruiter who owns the Acme Labs company with one open job,
+and a candidate with a full profile, an application in `SCREENING`, an upcoming interview, and a
+coding test for that job. Both accounts sign in with email and password. `DEMO_RECRUITER_PASSWORD`
+and `DEMO_CANDIDATE_PASSWORD` must each be at least 12 characters with an uppercase letter, a
+lowercase letter, and a digit; the seed refuses to run otherwise.
 
 Build `packages/shared` before type-checking or building either app — it publishes `dist/`, and
 Turborepo's `dependsOn: ["^build"]` only covers the `build`, `test`, and `lint` tasks.
@@ -194,7 +205,10 @@ Turborepo's `dependsOn: ["^build"]` only covers the `build`, `test`, and `lint` 
 
 ## Environment variables
 
-All variables live in a single `.env` at the repository root; the API loads it from there.
+The API and the seed read the `.env` at the repository root. The web app does not: Next.js loads
+`.env*` files from `apps/web`, and local development needs none of them.
+
+**API and seed**
 
 | Variable | Required | Notes |
 | --- | --- | --- |
@@ -203,16 +217,38 @@ All variables live in a single `.env` at the repository root; the API loads it f
 | `JWT_REFRESH_SECRET` | yes | minimum 32 characters |
 | `PORT` | no | API port, default `4000` |
 | `NODE_ENV` | no | `development` \| `test` \| `production` |
-| `API_URL` | no | also becomes the client's `NEXT_PUBLIC_API_URL` |
-| `WEB_URL` | no | CORS origin and OAuth redirect target |
+| `API_URL` or `API_HOST` | in production | the API's public origin, used for OAuth callbacks; `API_HOST` is a bare hostname served over `https` |
+| `WEB_URL` or `WEB_HOST` | in production | the web app's origin: CORS, OAuth redirects, and links in emails |
 | `JWT_ACCESS_EXPIRES_IN` | no | default `15m` |
 | `JWT_REFRESH_EXPIRES_IN` | no | default `7d` |
+| `PUBLIC_REGISTRATION_ENABLED` | no | `true`/`false`; default `false` in production, `true` otherwise |
+| `CODE_EXECUTION_ENABLED` | no | `true`/`false`; default `false` in production, `true` otherwise. When off, submissions get `503` |
+| `PASSWORD_RESET_ENABLED` | no | `true`/`false`; default on only when `SMTP_USER` and `SMTP_PASS` are set |
+| `TRUST_PROXY_HOPS` | no | proxies that append to `X-Forwarded-For`; default `1` in production, `0` otherwise |
+| `PROXY_SHARED_SECRET` | no | at least 32 characters, same value as the web app's; lets the web app report the visitor's address |
+| `DEMO_RECRUITER_EMAIL` / `DEMO_CANDIDATE_EMAIL` | no | seed accounts; default `recruiter@hireflow.demo` / `candidate@hireflow.demo` |
+| `DEMO_RECRUITER_PASSWORD` / `DEMO_CANDIDATE_PASSWORD` | for `db:seed` | at least 12 characters with an uppercase letter, a lowercase letter, and a digit |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | Google OAuth is skipped if unset |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | no | GitHub OAuth is skipped if unset |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | no | without credentials, emails are logged to the console instead of sent |
 
 Startup fails fast: `apps/api/src/config/env.ts` parses `process.env` through a Zod schema, so a
 missing or too-short secret is reported immediately rather than at first use.
+
+**Web app**
+
+| Variable | Notes |
+| --- | --- |
+| `API_URL` or `API_HOST` | where the web app proxies `/api/*`; default `http://localhost:4000` |
+| `NEXT_PUBLIC_REGISTRATION_ENABLED` | `false` hides sign-up |
+| `NEXT_PUBLIC_PASSWORD_RESET_ENABLED` | `false` hides "Forgot password?" |
+| `NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED` / `NEXT_PUBLIC_GITHUB_OAUTH_ENABLED` | `true` shows that sign-in button |
+| `NEXT_PUBLIC_DEMO_RECRUITER_EMAIL` / `NEXT_PUBLIC_DEMO_CANDIDATE_EMAIL` | listed on the login page as demo accounts |
+| `TRUST_PROXY_HOPS` / `PROXY_SHARED_SECRET` | same values as the API's; used to forward the visitor's address |
+| `NEXT_PUBLIC_API_URL` | makes the browser call the API directly; leave it unset when the two apps have different `onrender.com` hosts, because the `SameSite=Strict` refresh cookie is not sent cross-site |
+
+All web variables are optional. `API_URL`, `API_HOST`, and every `NEXT_PUBLIC_*` value are fixed
+when `next build` runs, so changing one needs a rebuild.
 
 ---
 
@@ -224,8 +260,12 @@ missing or too-short secret is reported immediately rather than at first use.
 | root | `pnpm build` / `pnpm test` / `pnpm lint` | fans out across workspaces |
 | root | `pnpm db:generate` | `prisma generate` |
 | root | `pnpm db:migrate` | `prisma migrate dev` |
+| root | `pnpm db:deploy` | `prisma migrate deploy` (applies migrations, never creates them) |
 | root | `pnpm db:studio` | Prisma Studio |
 | root | `pnpm db:seed` | `tsx prisma/seed.ts` |
+| root | `pnpm render:build:api` / `render:build:web` | Render build: shared package, Prisma client (API only), app |
+| root | `pnpm render:start:api` | Render start: `db:deploy`, `db:seed`, then the API |
+| root | `pnpm render:start:web` | Render start: `next start` |
 | api | `pnpm --filter @hireflow/api dev` | `tsx watch src/index.ts` |
 | api | `pnpm --filter @hireflow/api test` | Vitest integration suite |
 | web | `pnpm --filter @hireflow/web dev` | `next dev` |
@@ -308,7 +348,9 @@ so a client can tell a permissions problem from a typo without parsing prose:
 | `403` | authenticated but not permitted | not a member of the company |
 | `404` | resource absent, or route does not exist | unknown job id, unmatched URL |
 | `409` | conflicts with current state | email already registered, slug taken, already applied |
+| `429` | rate limit exceeded (production only) | more than 10 `/api/auth/*` requests in 15 minutes from one address |
 | `500` | unexpected — logged server-side, generic message returned | — |
+| `503` | feature switched off in this deployment | code submission while `CODE_EXECUTION_ENABLED=false` |
 
 Services throw typed errors from `src/utils/errors.ts` (`NotFoundError`, `ForbiddenError`,
 `ConflictError`, …), each carrying its own status code. Controllers pass them through `sendError`, and
@@ -345,11 +387,49 @@ subscriptions, referrals, OAuth callbacks, and token refresh/logout.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes and pull requests to `main`: it boots a `postgres:16`
-service container, installs with pnpm 10 on Node 20, runs `prisma generate` and
-`prisma migrate deploy`, then executes the API test suite.
+`.github/workflows/ci.yml` runs on pushes to `main` and `feature/**` branches and on every pull
+request. It boots a `postgres:16` service container, installs with pnpm 10 on the Node version in
+`.node-version`, builds the shared package, runs `prisma generate` and `prisma migrate deploy`, then
+executes the API test suite.
 
-CI does not currently run `build` or `lint`, and there is no job for the web app.
+CI does not currently run `build`, `lint`, or the web app's tests.
+
+---
+
+## Deployment
+
+`render.yaml` is a [Render Blueprint](https://render.com/docs/infrastructure-as-code) for a public
+demo: two free web services (the API and the web app) and a free Postgres 16 database. To deploy
+your own copy, create a Blueprint from the repository in the Render Dashboard. Render generates the
+JWT secrets and `PROXY_SHARED_SECRET`, and asks for `DEMO_RECRUITER_PASSWORD` and
+`DEMO_CANDIDATE_PASSWORD` when the Blueprint is created; neither password is stored in the
+repository. Each service redeploys after a push to its branch once CI passes.
+
+How the demo is configured:
+
+- **Demo access only.** Public sign-up, password reset, and code execution are switched off. The two
+  seeded accounts are listed on the login page.
+- **The API restores the demo data on every start.** `render:start:api` runs `prisma migrate deploy`
+  and the seed before the server starts. The seeded recruiter, candidate, company, job, and
+  application return to their seeded state; records that visitors create are kept.
+- **Browser calls stay on the web origin.** The web app proxies `/api/*` to the API through a
+  Next.js rewrite, so the `SameSite=Strict` refresh cookie works even though the two services have
+  different `onrender.com` hosts.
+- **Rate limits apply per visitor.** Render puts three proxy hops in front of each service, so both
+  set `TRUST_PROXY_HOPS=3`. The web app forwards each visitor's address to the API with
+  `PROXY_SHARED_SECRET`; the API ignores the forwarded address without that secret.
+
+Free-plan limits:
+
+- A free service sleeps after 15 minutes without traffic and needs about a minute to wake; the API
+  needs about 90 seconds because migrations and the seed run first. After a sleep, the first sign-in
+  takes up to two minutes. The web server pings the API's `/health` as soon as it starts, and the
+  web client retries page loads and sign-in on `502`, `504`, or a dropped connection. Other writes
+  are not retried.
+- Free Postgres databases expire 30 days after creation, and Render deletes them 14 days after that
+  unless they are upgraded to a paid plan.
+- Free services cannot send mail on ports 25, 465, or 587, which is one reason password reset stays
+  off.
 
 ---
 
@@ -369,14 +449,18 @@ Honest inventory of what is unfinished or unsafe. None of this is hidden behind 
 3. **Screening is a heuristic, not AI.** The repository name says `hireflow-ai`; the scoring is the
    weighted formula documented above. Nothing here calls a model.
 4. **Rate limiting is in-memory and production-only.** The limiter returns immediately unless
-   `NODE_ENV === "production"`, keeps counters in a `Map` that is never evicted, and does not work
-   across multiple processes. Redis or a shared store is needed for real deployment.
+   `NODE_ENV === "production"`. Counters live in each process's memory: they reset whenever the API
+   restarts or wakes from sleep, and are not shared between instances. Running more than one API
+   instance needs Redis or another shared store.
 5. **`GET /api/admin/dashboard` is a placeholder** returning a static object.
 6. **Registration behaves differently per environment.** In development a new user is auto-verified;
    in production a verification email is sent; in test neither happens.
-7. **The seeded admin cannot log in** — `prisma/seed.ts` creates the row without a `passwordHash`,
-   and login rejects users that have none. Use it as a role fixture, or register normally.
+7. **No account is seeded as `SUPER_ADMIN`.** Sign-up only creates candidates, so the admin
+   dashboard and platform analytics are unreachable until an operator sets a user's role in the
+   database.
+8. **Candidates cannot open coding tests in the web app.** The routes that list and read a job's
+   tests admit company members only, so the demo candidate's seeded test is visible to the recruiter
+   alone.
 9. **Two-factor auth is modelled but not implemented.** `User.twoFactorEnabled` exists and is unused.
 10. **Redis is declared in `docker-compose.yml` but unused** by application code.
 11. **Shared types are hand-maintained,** not generated from `schema.prisma`, so they can drift.
-12. **`express-validator` is a dependency but never imported;** all validation goes through Zod.
